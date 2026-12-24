@@ -1,0 +1,66 @@
+package com.gc204.claimflow.adjudication;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.redis.testcontainers.RedisContainer;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import org.apache.kafka.clients.admin.AdminClient;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.kafka.core.KafkaAdmin;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
+
+@SpringBootTest
+@Testcontainers
+class ConnectivityTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withDatabaseName("adjudication")
+            .withUsername("claimflow")
+            .withPassword("claimflow");
+
+    @Container
+    @ServiceConnection
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.2");
+
+    @Container
+    @ServiceConnection
+    static final RedisContainer REDIS = new RedisContainer("redis:7-alpine");
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private KafkaAdmin kafkaAdmin;
+
+    @Autowired
+    private RedisConnectionFactory redis;
+
+    @Test
+    void opensItsDatabaseAndReachesTheBroker() throws Exception {
+        try (var connection = dataSource.getConnection();
+                var statement = connection.createStatement();
+                var result = statement.executeQuery("select current_database()")) {
+            assertThat(connection.isValid(2)).isTrue();
+            assertThat(result.next()).isTrue();
+            assertThat(result.getString(1)).isEqualTo("adjudication");
+        }
+        try (var admin = AdminClient.create(kafkaAdmin.getConfigurationProperties())) {
+            assertThat(admin.describeCluster().clusterId().get(30, TimeUnit.SECONDS)).isNotBlank();
+            assertThat(admin.listTopics().names().get(30, TimeUnit.SECONDS))
+                    .noneMatch(name -> name.startsWith("claim."));
+        }
+        try (var connection = redis.getConnection()) {
+            assertThat(connection.ping()).isEqualTo("PONG");
+        }
+    }
+}
