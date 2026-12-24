@@ -24,7 +24,7 @@ Rules:
 | --- | --- |
 | M1 — Skeleton | Done |
 | M2 — Intake | Done |
-| M3 — Adjudication | To do |
+| M3 — Adjudication | Done |
 | M4 — Payment guarantee | To do |
 | M5 — Operations console | To do |
 
@@ -180,35 +180,35 @@ Exit checks:
 
 ## M3 — Adjudication
 
-Status: **To do**
+Status: **Done**
 
-- [ ] Seeded synthetic policies live in `policy_catalog` (term, status, coverage limit, deductible)
-- [ ] Reason-code precedence is fixed. Evaluation stops at the first failure: `POLICY_NOT_FOUND`, then `POLICY_LAPSED`, then `OVER_LIMIT`, then `BELOW_DEDUCTIBLE`. `ruleTrace` lists the rules checked, including the failing one. The reason code is that failure.
-- [ ] Consumer reads `claim.received` and writes the inbox row in the same transaction as the decision
-- [ ] A replayed `eventId` is acknowledged and does not write a second decision
-- [ ] `decisions.claim_id` is unique, so a second event id for the same claim is a no-op
-- [ ] Approve path writes `claim.approved` to the outbox with `decisionId`, `payableAmountCents`, and `ruleTrace`
-- [ ] Deny path writes `claim.denied` with `decisionId`, `reasonCode`, and `ruleTrace`
-- [ ] Poison and transient `claim.received` failures follow the delivery-failure rules, and a diverted message is stored in adjudication `dead_letters` before it is published to `claim.received.dlt`
-- [ ] `GET /ops/dead-letters` returns the unreplayed count and rows. `POST /ops/dead-letters/{id}/replay` republishes the stored envelope with the same `eventId` and sets `replayed_at`
-- [ ] Intake consumes `claim.approved` and `claim.denied` and updates `claim_view` decision columns in the same transaction as the intake inbox row
+- [x] Seeded synthetic policies live in `policy_catalog` (term, status, coverage limit, deductible)
+- [x] Reason-code precedence is fixed. Evaluation stops at the first failure: `POLICY_NOT_FOUND`, then `POLICY_LAPSED`, then `OVER_LIMIT`, then `BELOW_DEDUCTIBLE`. `ruleTrace` lists the rules checked, including the failing one. The reason code is that failure.
+- [x] Consumer reads `claim.received` and writes the inbox row in the same transaction as the decision
+- [x] A replayed `eventId` is acknowledged and does not write a second decision
+- [x] `decisions.claim_id` is unique, so a second event id for the same claim is a no-op
+- [x] Approve path writes `claim.approved` to the outbox with `decisionId`, `payableAmountCents`, and `ruleTrace`
+- [x] Deny path writes `claim.denied` with `decisionId`, `reasonCode`, and `ruleTrace`
+- [x] Poison and transient `claim.received` failures follow the delivery-failure rules, and a diverted message is stored in adjudication `dead_letters` before it is published to `claim.received.dlt`
+- [x] `GET /ops/dead-letters` returns the unreplayed count and rows. `POST /ops/dead-letters/{id}/replay` republishes the stored envelope with the same `eventId` and sets `replayed_at`
+- [x] Intake consumes `claim.approved` and `claim.denied` and updates `claim_view` decision columns in the same transaction as the intake inbox row
 
 Tests:
 
-- [ ] Active in-limit claim produces one approval and payable amount equals claimed amount minus deductible
-- [ ] `POLICY_NOT_FOUND`, `POLICY_LAPSED`, `OVER_LIMIT`, and `BELOW_DEDUCTIBLE` each produce one denial and no approval
-- [ ] A lapsed policy whose amount is also over the limit and below the deductible is denied with `POLICY_LAPSED` only
-- [ ] Redelivery of the same event does not insert a second decision
-- [ ] A different event id for a claim that already has a decision does not insert a second decision
-- [ ] A denied claim emits `claim.denied` only
-- [ ] A poison event creates one `dead_letters` row, reaches `claim.received.dlt`, and leaves `decisions` unchanged
-- [ ] A transient failure that then succeeds does not write `dead_letters`
-- [ ] Replay of a stored `claim.received` publishes the same `eventId` again, and a second decision is not inserted
+- [x] Active in-limit claim produces one approval and payable amount equals claimed amount minus deductible
+- [x] `POLICY_NOT_FOUND`, `POLICY_LAPSED`, `OVER_LIMIT`, and `BELOW_DEDUCTIBLE` each produce one denial and no approval
+- [x] A lapsed policy whose amount is also over the limit and below the deductible is denied with `POLICY_LAPSED` only
+- [x] Redelivery of the same event does not insert a second decision
+- [x] A different event id for a claim that already has a decision does not insert a second decision
+- [x] A denied claim emits `claim.denied` only
+- [x] A poison event creates one `dead_letters` row, reaches `claim.received.dlt`, and leaves `decisions` unchanged
+- [x] A transient failure that then succeeds does not write `dead_letters`
+- [x] Replay of a stored `claim.received` publishes the same `eventId` again, and a second decision is not inserted
 
 Exit checks:
 
-- [ ] Adjudication tests pass and CI runs them
-- [ ] Payment still creates no payment row
+- [x] Adjudication tests pass and CI runs them
+- [x] Payment still creates no payment row
 
 ## M4 — Payment guarantee
 
@@ -293,3 +293,4 @@ Exit checks:
 | 2026-12-25 | Before M1: payment resume and completion transaction, delivery failures and recovery, intake read path, concurrent intake test, reason-code precedence, CI, and `docs/adr`. |
 | 2026-12-25 | M1 completed: Compose infrastructure and three service skeletons are healthy; connectivity tests pass locally and through the Maven wrapper. |
 | 2026-12-25 | M2 completed: intake idempotency, concurrent submit, outbox relay, Swagger UI, and live replay behavior pass. |
+| 2026-12-25 | M3 completed: adjudication, retries/DLT/replay, decision projection, full Maven verification, and Compose claim-flow smoke test pass. |

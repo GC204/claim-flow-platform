@@ -4,27 +4,24 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ClaimService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final ClaimWriter claimWriter;
 
-    public ClaimService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public ClaimService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, ClaimWriter claimWriter) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.claimWriter = claimWriter;
     }
 
     public ClaimSubmission submit(String idempotencyKey, ClaimRequest request) {
@@ -39,7 +36,7 @@ public class ClaimService {
         }
 
         try {
-            return new ClaimSubmission(insertClaim(idempotencyKey, payloadHash, request), true);
+            return new ClaimSubmission(claimWriter.insertClaim(idempotencyKey, payloadHash, request), true);
         } catch (DataIntegrityViolationException exception) {
             ClaimResponse replay = findByIdempotencyKey(idempotencyKey);
             if (replay == null) {
@@ -72,85 +69,6 @@ public class ClaimService {
         } catch (EmptyResultDataAccessException exception) {
             throw new ClaimNotFoundException(id);
         }
-    }
-
-    @Transactional
-    ClaimResponse insertClaim(String idempotencyKey, String payloadHash, ClaimRequest request) {
-        UUID claimId = UUID.randomUUID();
-        Instant createdAt = Instant.now();
-
-        jdbcTemplate.update(
-                """
-                INSERT INTO claims (
-                    id, idempotency_key, payload_hash, policy_number, claimant_name,
-                    incident_date, claimed_amount_cents, description, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                claimId,
-                idempotencyKey,
-                payloadHash,
-                request.getPolicyNumber(),
-                request.getClaimantName(),
-                request.getIncidentDate(),
-                request.getClaimedAmountCents(),
-                request.getDescription(),
-                Timestamp.from(createdAt));
-
-        jdbcTemplate.update(
-                """
-                INSERT INTO claim_view (
-                    claim_id, policy_number, claimant_name, incident_date,
-                    claimed_amount_cents, description, received_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                claimId,
-                request.getPolicyNumber(),
-                request.getClaimantName(),
-                request.getIncidentDate(),
-                request.getClaimedAmountCents(),
-                request.getDescription(),
-                Timestamp.from(createdAt));
-
-        UUID eventId = UUID.randomUUID();
-        Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put("eventId", eventId.toString());
-        envelope.put("eventType", "claim.received");
-        envelope.put("eventVersion", 1);
-        envelope.put("occurredAt", createdAt.toString());
-        envelope.put("claimId", claimId.toString());
-        envelope.put("correlationId", idempotencyKey);
-        envelope.put("payload", Map.of(
-                "policyNumber", request.getPolicyNumber(),
-                "claimantName", request.getClaimantName(),
-                "incidentDate", request.getIncidentDate().toString(),
-                "claimedAmountCents", request.getClaimedAmountCents(),
-                "description", request.getDescription()));
-
-        try {
-            jdbcTemplate.update(
-                    """
-                    INSERT INTO outbox (
-                        id, event_id, aggregate_id, event_type, payload, created_at
-                    ) VALUES (?, ?, ?, ?, ?::jsonb, ?)
-                    """,
-                    UUID.randomUUID(),
-                    eventId,
-                    claimId,
-                    "claim.received",
-                    objectMapper.writeValueAsString(envelope),
-                    Timestamp.from(createdAt));
-        } catch (JsonProcessingException exception) {
-            throw new IllegalStateException("Could not create claim.received envelope", exception);
-        }
-
-        return new ClaimResponse(
-                claimId,
-                request.getPolicyNumber(),
-                request.getClaimantName(),
-                request.getIncidentDate(),
-                request.getClaimedAmountCents(),
-                request.getDescription(),
-                createdAt);
     }
 
     private ClaimResponse findByIdempotencyKey(String idempotencyKey) {

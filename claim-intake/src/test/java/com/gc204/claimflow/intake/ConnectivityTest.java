@@ -63,7 +63,7 @@ class ConnectivityTest {
         try (var admin = AdminClient.create(kafkaAdmin.getConfigurationProperties())) {
             assertThat(admin.describeCluster().clusterId().get(30, TimeUnit.SECONDS)).isNotBlank();
             assertThat(admin.listTopics().names().get(30, TimeUnit.SECONDS))
-                    .noneMatch(name -> name.startsWith("claim."));
+                    .contains("claim.received", "claim.approved", "claim.denied");
         }
         try (var connection = redis.getConnection()) {
             assertThat(connection.ping()).isEqualTo("PONG");

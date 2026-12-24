@@ -11,4 +11,14 @@ public class KafkaConfiguration {
     NewTopic claimReceivedTopic() {
         return TopicBuilder.name("claim.received").partitions(1).replicas(1).build();
     }
+
+    @Bean
+    NewTopic claimApprovedTopic() {
+        return TopicBuilder.name("claim.approved").partitions(1).replicas(1).build();
+    }
+
+    @Bean
+    NewTopic claimDeniedTopic() {
+        return TopicBuilder.name("claim.denied").partitions(1).replicas(1).build();
+    }
 }

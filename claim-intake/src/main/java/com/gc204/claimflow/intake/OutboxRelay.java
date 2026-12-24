@@ -20,12 +20,8 @@ public class OutboxRelay {
     }
 
     @Scheduled(fixedDelayString = "${claimflow.outbox.fixed-delay-ms:1000}")
-    public void relayPending() {
-        publishPending();
-    }
-
     @Transactional
-    void publishPending() {
+    public void relayPending() {
         List<OutboxRow> rows = jdbcTemplate.query(
                 """
                 SELECT id, aggregate_id, payload

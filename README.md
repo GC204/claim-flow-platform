@@ -1,8 +1,7 @@
 # claim-flow-platform
 
-Event-driven claim intake, rules and payment, with an operations console.
-
-Milestone 1 boots the platform only. There is no claim API yet.
+Event-driven claim intake, adjudication, and payment, with an operations console.
+Milestones 1-3 are implemented; payment processing and the operations console remain future milestones.
 
 ## Boot
 
@@ -24,15 +23,28 @@ Each app exposes Spring Boot health, including the database, the broker, and Red
 
 A ready app returns `"status": "UP"`.
 
+## Claim processing
+
+`POST /claims` accepts a claim submission with an `Idempotency-Key`. Intake stores the claim and
+publishes `claim.received` through its transactional outbox. Adjudication applies the seeded
+synthetic policies and publishes either `claim.approved` or `claim.denied`. Intake projects that
+decision into `claim_view`.
+
+The adjudication operations API lists and replays received dead letters:
+
+- `GET http://localhost:8082/ops/dead-letters`
+- `POST http://localhost:8082/ops/dead-letters/{id}/replay`
+
 ## Tests
 
-The connectivity test starts Postgres, Kafka, and Redis with Testcontainers and checks that each app can open its database and reach the broker.
+`verify` runs the service connectivity tests and the intake and adjudication integration tests
+with Testcontainers.
 
 ```bash
-./mvnw verify
+./mvnw -B verify
 ```
 
-GitHub Actions runs the same command on every push and pull request. Later milestones add their tests to `.github/workflows/ci.yml`.
+GitHub Actions runs the same command on every push and pull request.
 
 ## Swagger
 
