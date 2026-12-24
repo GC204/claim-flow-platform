@@ -33,3 +33,11 @@ The connectivity test starts Postgres, Kafka, and Redis with Testcontainers and 
 ```
 
 GitHub Actions runs the same command on every push and pull request. Later milestones add their tests to `.github/workflows/ci.yml`.
+
+## Swagger
+
+Each service exposes its OpenAPI UI and API document:
+
+- claim-intake: http://localhost:8081/swagger-ui/index.html
+- claim-adjudication: http://localhost:8082/swagger-ui/index.html
+- claim-payment: http://localhost:8083/swagger-ui/index.html

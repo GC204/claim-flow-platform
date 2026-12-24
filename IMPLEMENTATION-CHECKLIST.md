@@ -23,7 +23,7 @@ Rules:
 | Milestone | Status |
 | --- | --- |
 | M1 — Skeleton | Done |
-| M2 — Intake | To do |
+| M2 — Intake | Done |
 | M3 — Adjudication | To do |
 | M4 — Payment guarantee | To do |
 | M5 — Operations console | To do |
@@ -153,29 +153,30 @@ Exit checks:
 
 ## M2 — Intake
 
-Status: **To do**
+Status: **Done**
 
-- [ ] `POST /claims` requires `Idempotency-Key`
-- [ ] The same key and the same body return the original claim
-- [ ] The same key with a different body returns 409
-- [ ] A unique-key conflict on insert re-reads by idempotency key: matching body returns the original claim, different body returns 409
-- [ ] `GET /claims/{id}` returns the stored claim submission
-- [ ] The claim row, the `claim_view` submission row, and the `claim.received` outbox row commit in one transaction
-- [ ] The outbox relay publishes `claim.received` with the claim id as the Kafka key
-- [ ] A relay crash after the Kafka send and before `published_at` is set publishes a duplicate, and the outbox row still ends published
+- [x] `POST /claims` requires `Idempotency-Key`
+- [x] The same key and the same body return the original claim
+- [x] The same key with a different body returns 409
+- [x] A unique-key conflict on insert re-reads by idempotency key: matching body returns the original claim, different body returns 409
+- [x] `GET /claims/{id}` returns the stored claim submission
+- [x] The claim row, the `claim_view` submission row, and the `claim.received` outbox row commit in one transaction
+- [x] The outbox relay publishes `claim.received` with the claim id as the Kafka key
+- [x] A relay crash after the Kafka send and before `published_at` is set publishes a duplicate, and the outbox row still ends published
+- [x] Each service exposes Swagger UI and `/v3/api-docs`
 
 Tests:
 
-- [ ] Duplicate submit with the same key creates one claim and one outbox row
-- [ ] Same key and a different body returns 409 and does not write a second claim
-- [ ] Two concurrent requests with the same key and the same body, both started before either insert commits, create one claim and one outbox row, and both responses return that claim
-- [ ] Relay republish leaves a single outbox row marked published
+- [x] Duplicate submit with the same key creates one claim and one outbox row
+- [x] Same key and a different body returns 409 and does not write a second claim
+- [x] Two concurrent requests with the same key and the same body, both started before either insert commits, create one claim and one outbox row, and both responses return that claim
+- [x] Relay republish leaves a single outbox row marked published
 
 Exit checks:
 
-- [ ] Intake tests pass, including the concurrent same-key test, and CI runs them
-- [ ] Adjudication and payment still have no business behavior
-- [ ] `GET /claims` and `GET /claims/{id}/timeline` do not exist yet
+- [x] Intake tests pass, including the concurrent same-key test, and CI runs them
+- [x] Adjudication and payment still have no business behavior
+- [x] `GET /claims` and `GET /claims/{id}/timeline` do not exist yet
 
 ## M3 — Adjudication
 
@@ -291,3 +292,4 @@ Exit checks:
 | 2026-12-25 | Checklist created. All milestones to do. Locked decisions recorded. |
 | 2026-12-25 | Before M1: payment resume and completion transaction, delivery failures and recovery, intake read path, concurrent intake test, reason-code precedence, CI, and `docs/adr`. |
 | 2026-12-25 | M1 completed: Compose infrastructure and three service skeletons are healthy; connectivity tests pass locally and through the Maven wrapper. |
+| 2026-12-25 | M2 completed: intake idempotency, concurrent submit, outbox relay, Swagger UI, and live replay behavior pass. |
