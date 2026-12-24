@@ -1,6 +1,7 @@
 package com.gc204.claimflow.intake;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -16,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ClaimController {
     private final ClaimService claimService;
+    private final ClaimReadService claimReadService;
 
-    public ClaimController(ClaimService claimService) {
+    public ClaimController(ClaimService claimService, ClaimReadService claimReadService) {
         this.claimService = claimService;
+        this.claimReadService = claimReadService;
     }
 
     @PostMapping("/claims")
@@ -36,6 +39,16 @@ public class ClaimController {
     @GetMapping("/claims/{id}")
     public ClaimResponse getClaim(@PathVariable UUID id) {
         return claimService.getClaim(id);
+    }
+
+    @GetMapping("/claims")
+    public List<ClaimListItem> listClaims() {
+        return claimReadService.listClaims();
+    }
+
+    @GetMapping("/claims/{id}/timeline")
+    public ClaimTimelineResponse getTimeline(@PathVariable UUID id) {
+        return claimReadService.getTimeline(id);
     }
 
     @ExceptionHandler(ClaimConflictException.class)

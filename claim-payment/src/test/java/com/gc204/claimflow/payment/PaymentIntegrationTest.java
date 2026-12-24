@@ -1,6 +1,7 @@
 package com.gc204.claimflow.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -289,6 +290,21 @@ class PaymentIntegrationTest {
         awaitPaymentStatus(claimId, "COMPLETED");
         assertThat(demoFault.failuresTriggered()).isEqualTo(1);
         assertThat(count("ledger_entries")).isEqualTo(1);
+    }
+
+    @Test
+    void demoFaultOperationsCanShowAndArmTheOneShotFault() throws Exception {
+        mockMvc.perform(get("/ops/payments/demo-fault"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.enabled").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.armed").value(false));
+
+        mockMvc.perform(post("/ops/payments/demo-fault/arm"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.armed").value(true));
         assertThat(count("dead_letters")).isZero();
     }
 

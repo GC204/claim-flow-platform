@@ -34,6 +34,14 @@ public class DemoFault {
         armed.set(false);
     }
 
+    boolean isEnabled() {
+        return enabled;
+    }
+
+    boolean isArmed() {
+        return armed.get();
+    }
+
     int failuresTriggered() {
         return failuresTriggered.get();
     }

@@ -16,3 +16,17 @@ jobs:
           cache: maven
       - name: Verify
         run: ./mvnw -B verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: claim-console/package-lock.json
+      - name: Install console dependencies
+        working-directory: claim-console
+        run: npm ci
+      - name: Test console
+        working-directory: claim-console
+        run: npm test
+      - name: Build console
+        working-directory: claim-console
+        run: npm run build

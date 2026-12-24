@@ -1,7 +1,7 @@
 # claim-flow-platform
 
 Event-driven claim intake, adjudication, and payment, with an operations console.
-Milestones 1-4 are implemented; the Angular operations console remains a future milestone.
+Milestones 1-5 are implemented. The Angular console runs at http://localhost:4200.
 
 ## Boot
 
@@ -31,6 +31,10 @@ synthetic policies and publishes either `claim.approved` or `claim.denied`. Inta
 decision into `claim_view`. Approved claims are reserved as `PENDING`, posted to a synthetic ledger
 with the unique reference `pay-{claimId}`, and completed with a `payment.completed` outbox event.
 Intake projects payment completion into the same claim view; denied claims do not create payments.
+The console reads newest-first claims from `GET /claims` and claim journeys from
+`GET /claims/{id}/timeline`. Terminal timelines are cached in Redis; pending timelines always read
+the current `claim_view` so asynchronous decisions and payments appear without waiting for cache
+expiry.
 
 Adjudication and payment each expose dead-letter list and replay APIs:
 
@@ -42,6 +46,22 @@ Adjudication and payment each expose dead-letter list and replay APIs:
 Stale pending payments can be resumed with `POST http://localhost:8083/ops/payments/recover-stale`.
 The one-shot failure after the ledger commit is disabled by default; set
 `CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED=true` when starting the payment service to enable it.
+When enabled, the console can arm the one-shot failure for the next approval.
+
+## Operations console
+
+`docker compose up --build` starts the Angular console on http://localhost:4200. It submits claims,
+shows the newest-first claim list and timeline, displays each consumer's dead-letter count, and
+allows replay from the owning service. API requests are reverse-proxied by the console container.
+Reuse the displayed idempotency key with **Submit again with this key** to verify the original claim
+is returned.
+
+To enable the one-shot demo failure in PowerShell before starting or recreating payment:
+
+```powershell
+$env:CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED = "true"
+docker compose up --build -d claim-payment claim-console
+```
 
 ## Tests
 
@@ -53,6 +73,17 @@ tests with Testcontainers.
 ```
 
 GitHub Actions runs the same command on every push and pull request.
+
+The console also has unit tests and a production build:
+
+```powershell
+cd claim-console
+npm ci
+npm test
+npm run build
+```
+
+GitHub Actions runs these console checks as well.
 
 ## Swagger
 

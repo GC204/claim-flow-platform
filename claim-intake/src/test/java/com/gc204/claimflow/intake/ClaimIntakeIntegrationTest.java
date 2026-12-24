@@ -7,8 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.redis.testcontainers.RedisContainer;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -20,6 +23,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -45,6 +49,10 @@ class ClaimIntakeIntegrationTest {
     @ServiceConnection
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.2");
 
+    @Container
+    @ServiceConnection
+    static final RedisContainer REDIS = new RedisContainer("redis:7-alpine");
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -56,6 +64,9 @@ class ClaimIntakeIntegrationTest {
 
     @Autowired
     private OutboxRelay outboxRelay;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
 
     @BeforeEach
     void clearData() {
@@ -168,6 +179,129 @@ class ClaimIntakeIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM outbox WHERE published_at IS NOT NULL",
                 Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void claimListIsNewestFirst() throws Exception {
+        UUID olderId = submitClaim("key-list-older");
+        UUID newerId = submitClaim("key-list-newer");
+        jdbcTemplate.update(
+                "UPDATE claim_view SET received_at = ? WHERE claim_id = ?",
+                java.sql.Timestamp.from(Instant.parse("2026-12-24T10:00:00Z")),
+                olderId);
+        jdbcTemplate.update(
+                "UPDATE claim_view SET received_at = ? WHERE claim_id = ?",
+                java.sql.Timestamp.from(Instant.parse("2026-12-24T11:00:00Z")),
+                newerId);
+
+        mockMvc.perform(get("/claims"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[0].claimId").value(newerId.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[1].claimId").value(olderId.toString()));
+    }
+
+    @Test
+    void timelineUsesRedisAndLoadsFromClaimViewAfterCacheMiss() throws Exception {
+        UUID claimId = submitClaim("key-timeline");
+        UUID paymentId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                UPDATE claim_view
+                SET decision_outcome = 'APPROVED', rule_trace = '["POLICY_EXISTS","POLICY_ACTIVE"]'::jsonb,
+                    payable_amount_cents = 4000, decided_at = now(), payment_id = ?,
+                    payment_status = 'COMPLETED', ledger_ref = ?, paid_at = now()
+                WHERE claim_id = ?
+                """,
+                paymentId,
+                "pay-" + claimId,
+                claimId);
+
+        mockMvc.perform(get("/claims/{id}/timeline", claimId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.claim.claimId").value(claimId.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.receivedAt").isNotEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision.outcome").value("APPROVED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision.ruleTrace[0]").value("POLICY_EXISTS"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.payment.paymentId").value(paymentId.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.payment.ledgerRef").value("pay-" + claimId))
+                .andReturn();
+
+        String cacheKey = "claimflow:timeline:" + claimId;
+        assertThat(redisTemplate.opsForValue().get(cacheKey)).isNotNull();
+        jdbcTemplate.update(
+                """
+                UPDATE claim_view
+                SET decision_outcome = 'DENIED', reason_code = 'POLICY_LAPSED',
+                    rule_trace = '["POLICY_EXISTS","POLICY_ACTIVE"]'::jsonb,
+                    payable_amount_cents = NULL, payment_id = NULL, payment_status = NULL,
+                    ledger_ref = NULL, paid_at = NULL
+                WHERE claim_id = ?
+                """,
+                claimId);
+
+        mockMvc.perform(get("/claims/{id}/timeline", claimId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision.outcome").value("APPROVED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.payment.status").value("COMPLETED"));
+
+        redisTemplate.delete(cacheKey);
+        mockMvc.perform(get("/claims/{id}/timeline", claimId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision.outcome").value("DENIED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision.reasonCode").value("POLICY_LAPSED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.payment").doesNotExist());
+        assertThat(redisTemplate.opsForValue().get(cacheKey)).isNotNull();
+    }
+
+    @Test
+    void pendingTimelineIsNotCachedBeforeAProjectionArrives() throws Exception {
+        UUID claimId = submitClaim("key-timeline-pending");
+        String cacheKey = "claimflow:timeline:" + claimId;
+
+        mockMvc.perform(get("/claims/{id}/timeline", claimId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision").doesNotExist());
+        assertThat(redisTemplate.opsForValue().get(cacheKey)).isNull();
+
+        jdbcTemplate.update(
+                """
+                UPDATE claim_view
+                SET decision_outcome = 'DENIED', reason_code = 'POLICY_LAPSED',
+                    rule_trace = '["POLICY_EXISTS","POLICY_ACTIVE"]'::jsonb, decided_at = now()
+                WHERE claim_id = ?
+                """,
+                claimId);
+
+        mockMvc.perform(get("/claims/{id}/timeline", claimId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.decision.outcome").value("DENIED"));
+        assertThat(redisTemplate.opsForValue().get(cacheKey)).isNotNull();
+    }
+
+    private UUID submitClaim(String idempotencyKey) throws Exception {
+        MvcResult result = mockMvc.perform(post("/claims")
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType("application/json")
+                        .content(claimBody(5000)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("id").asText());
     }
 
     private int count(String table) {

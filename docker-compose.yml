@@ -83,6 +83,20 @@ services:
       retries: 12
       start_period: 40s
 
+  claim-console:
+    build:
+      context: ./claim-console
+      dockerfile: Dockerfile
+    ports:
+      - "4200:80"
+    depends_on:
+      claim-intake:
+        condition: service_healthy
+      claim-adjudication:
+        condition: service_healthy
+      claim-payment:
+        condition: service_healthy
+
   claim-adjudication:
     build:
       context: .
@@ -125,6 +139,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: claimflow
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       SPRING_DATA_REDIS_HOST: redis
+      CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED: ${CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

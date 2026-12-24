@@ -262,30 +262,30 @@ Live verification: all three Compose services became healthy; each service retur
 
 ## M5 — Operations console
 
-Status: **To do**
+Status: **Done**
 
-- [ ] `GET /claims` lists `claim_view`, newest first
-- [ ] `GET /claims/{id}/timeline` returns received, decision, and payment or denial, including the reason code and rule trace
-- [ ] Angular app submits a claim through `POST /claims`
-- [ ] Claim list uses `GET /claims`
-- [ ] Claim detail uses `GET /claims/{id}/timeline`
-- [ ] Duplicate submit shows the original claim and one payment
-- [ ] Dead-letter counts come from adjudication `GET /ops/dead-letters` and payment `GET /ops/dead-letters`
-- [ ] Redis caches the timeline response. An empty cache still serves the timeline from `claim_view`
+- [x] `GET /claims` lists `claim_view`, newest first
+- [x] `GET /claims/{id}/timeline` returns received, decision, and payment or denial, including the reason code and rule trace
+- [x] Angular app submits a claim through `POST /claims`
+- [x] Claim list uses `GET /claims`
+- [x] Claim detail uses `GET /claims/{id}/timeline`
+- [x] Duplicate submit shows the original claim and one payment
+- [x] Dead-letter counts come from adjudication `GET /ops/dead-letters` and payment `GET /ops/dead-letters`
+- [x] Redis caches the timeline response. An empty cache still serves the timeline from `claim_view`
 
 Verification:
 
-- [ ] Browser pass: submit a claim, see it approved and paid once
-- [ ] Browser pass: submit a claim that the rules deny, and see no payment
-- [ ] Browser pass: submit the same idempotency key twice, and see one claim and one payment
-- [ ] Browser pass: enable the one-shot demo fault, then show one ledger row after the retry
-- [ ] Browser pass: a diverted message increases the owning service's unreplayed count, and replay clears it from that count
+- [x] Browser pass: submit a claim, see it approved and paid once
+- [x] Browser pass: submit a claim that the rules deny, and see no payment
+- [x] Browser pass: submit the same idempotency key twice, and see one claim and one payment
+- [x] Browser pass: enable the one-shot demo fault, then show one ledger row after the retry
+- [x] Browser pass: a diverted message increases the owning service's unreplayed count, and replay clears it from that count
 
 Exit checks:
 
-- [ ] The five browser passes above were exercised
-- [ ] M4 failure tests still pass
-- [ ] CI runs the console build
+- [x] The five browser passes above were exercised
+- [x] M4 failure tests still pass
+- [x] CI runs the console build
 
 ## Progress log
 
@@ -297,3 +297,4 @@ Exit checks:
 | 2026-12-25 | M2 completed: intake idempotency, concurrent submit, outbox relay, Swagger UI, and live replay behavior pass. |
 | 2026-12-25 | M3 completed: adjudication, retries/DLT/replay, decision projection, full Maven verification, and Compose claim-flow smoke test pass. |
 | 2026-12-25 | M4 completed: payment reservation/ledger/completion guarantees, DLT/replay, stale recovery, one-shot fault, intake payment projection, full Maven verification, and Compose approve/deny smoke tests pass. |
+| 2026-12-25 | M5 completed: intake list/timeline APIs with Redis caching, Angular operations console, demo payment fault controls, CI checks, and README updates. Maven, Angular tests/build, Compose health, and all five browser scenarios passed; a malformed test event was diverted to the payment DLT and replayed from the console without duplicating its completed payment. |
