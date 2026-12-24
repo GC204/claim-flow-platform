@@ -1,7 +1,7 @@
 # claim-flow-platform
 
 Event-driven claim intake, adjudication, and payment, with an operations console.
-Milestones 1-3 are implemented; payment processing and the operations console remain future milestones.
+Milestones 1-4 are implemented; the Angular operations console remains a future milestone.
 
 ## Boot
 
@@ -28,17 +28,25 @@ A ready app returns `"status": "UP"`.
 `POST /claims` accepts a claim submission with an `Idempotency-Key`. Intake stores the claim and
 publishes `claim.received` through its transactional outbox. Adjudication applies the seeded
 synthetic policies and publishes either `claim.approved` or `claim.denied`. Intake projects that
-decision into `claim_view`.
+decision into `claim_view`. Approved claims are reserved as `PENDING`, posted to a synthetic ledger
+with the unique reference `pay-{claimId}`, and completed with a `payment.completed` outbox event.
+Intake projects payment completion into the same claim view; denied claims do not create payments.
 
-The adjudication operations API lists and replays received dead letters:
+Adjudication and payment each expose dead-letter list and replay APIs:
 
 - `GET http://localhost:8082/ops/dead-letters`
 - `POST http://localhost:8082/ops/dead-letters/{id}/replay`
+- `GET http://localhost:8083/ops/dead-letters`
+- `POST http://localhost:8083/ops/dead-letters/{id}/replay`
+
+Stale pending payments can be resumed with `POST http://localhost:8083/ops/payments/recover-stale`.
+The one-shot failure after the ledger commit is disabled by default; set
+`CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED=true` when starting the payment service to enable it.
 
 ## Tests
 
-`verify` runs the service connectivity tests and the intake and adjudication integration tests
-with Testcontainers.
+`verify` runs the service connectivity tests and the intake, adjudication, and payment integration
+tests with Testcontainers.
 
 ```bash
 ./mvnw -B verify

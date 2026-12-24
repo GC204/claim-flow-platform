@@ -21,4 +21,9 @@ public class KafkaConfiguration {
     NewTopic claimDeniedTopic() {
         return TopicBuilder.name("claim.denied").partitions(1).replicas(1).build();
     }
+
+    @Bean
+    NewTopic paymentCompletedTopic() {
+        return TopicBuilder.name("payment.completed").partitions(1).replicas(1).build();
+    }
 }

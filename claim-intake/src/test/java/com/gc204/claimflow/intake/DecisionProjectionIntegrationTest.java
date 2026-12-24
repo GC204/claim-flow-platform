@@ -14,8 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -23,6 +26,7 @@ import org.testcontainers.kafka.KafkaContainer;
 
 @SpringBootTest
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DecisionProjectionIntegrationTest {
 
     @Container
@@ -48,9 +52,13 @@ class DecisionProjectionIntegrationTest {
     @Autowired
     private ClaimService claimService;
 
+    @Autowired
+    private KafkaListenerEndpointRegistry listenerRegistry;
+
     @BeforeEach
     void clearData() {
         jdbcTemplate.update("TRUNCATE TABLE inbox, outbox, claim_view, claims");
+        awaitListenerAssignment("claim-intake-decisions");
     }
 
     @Test
@@ -105,6 +113,14 @@ class DecisionProjectionIntegrationTest {
         request.setClaimedAmountCents(5000);
         request.setDescription("Synthetic collision");
         return claimService.submit(UUID.randomUUID().toString(), request).claim().id();
+    }
+
+    private void awaitListenerAssignment(String listenerId) {
+        Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            MessageListenerContainer container = listenerRegistry.getListenerContainer(listenerId);
+            assertThat(container).isNotNull();
+            assertThat(container.getAssignedPartitions()).isNotEmpty();
+        });
     }
 
     private String decisionEvent(UUID eventId, UUID claimId, String eventType, Map<String, Object> payload)

@@ -24,6 +24,7 @@ public class DecisionProjectionListener {
     }
 
     @KafkaListener(
+            id = "claim-intake-decisions",
             topics = {"claim.approved", "claim.denied"},
             groupId = "${spring.application.name}-decisions")
     @Transactional

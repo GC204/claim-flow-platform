@@ -25,7 +25,7 @@ Rules:
 | M1 — Skeleton | Done |
 | M2 — Intake | Done |
 | M3 — Adjudication | Done |
-| M4 — Payment guarantee | To do |
+| M4 — Payment guarantee | Done |
 | M5 — Operations console | To do |
 
 ## Locked decisions
@@ -212,7 +212,7 @@ Exit checks:
 
 ## M4 — Payment guarantee
 
-Status: **To do**
+Status: **Done**
 
 Three commits, in this order. The inbox row is not written before the third.
 
@@ -222,41 +222,43 @@ Three commits, in this order. The inbox row is not written before the third.
 
 A redelivered `claim.approved` that finds `PENDING` skips the insert and runs the ledger post and the conditional completion. A delivery that finds `COMPLETED` writes an inbox row for its own `eventId` in a no-op transaction, does not post the ledger, and does not write outbox. Recovery uses `source_event_id` and the same resume path.
 
-- [ ] Consumer implements the three commits above
-- [ ] A redelivered approval for a `PENDING` payment resumes it
-- [ ] The inbox row is written in the completion transaction, not in the reserve transaction
-- [ ] Completion is conditional on `PENDING`
-- [ ] The ledger post commits in its own transaction
-- [ ] A second approval event id for a `COMPLETED` claim does not post the ledger again
-- [ ] A denied claim never creates a payment row
-- [ ] Poison and transient `claim.approved` failures follow the delivery-failure rules. Poison is diverted before the reserve insert. An exhausted transient failure may leave `PENDING`, and the diverted message is stored in payment `dead_letters` and published to `claim.approved.dlt`
-- [ ] `GET /ops/dead-letters` and `POST /ops/dead-letters/{id}/replay` behave as defined under delivery failures
-- [ ] `POST /ops/payments/recover-stale` resumes every `PENDING` payment older than `claimflow.payment.stale-after` through the ledger post and the conditional completion
-- [ ] The demo fault throws once after the ledger commit and before the completion transaction, then disarms, so the next attempt can complete
-- [ ] The demo fault is off unless explicitly enabled
-- [ ] Intake consumes `payment.completed` and updates `claim_view` payment columns in the same transaction as the intake inbox row
+- [x] Consumer implements the three commits above
+- [x] A redelivered approval for a `PENDING` payment resumes it
+- [x] The inbox row is written in the completion transaction, not in the reserve transaction
+- [x] Completion is conditional on `PENDING`
+- [x] The ledger post commits in its own transaction
+- [x] A second approval event id for a `COMPLETED` claim does not post the ledger again
+- [x] A denied claim never creates a payment row
+- [x] Poison and transient `claim.approved` failures follow the delivery-failure rules. Poison is diverted before the reserve insert. An exhausted transient failure may leave `PENDING`, and the diverted message is stored in payment `dead_letters` and published to `claim.approved.dlt`
+- [x] `GET /ops/dead-letters` and `POST /ops/dead-letters/{id}/replay` behave as defined under delivery failures
+- [x] `POST /ops/payments/recover-stale` resumes every `PENDING` payment older than `claimflow.payment.stale-after` through the ledger post and the conditional completion
+- [x] The demo fault throws once after the ledger commit and before the completion transaction, then disarms, so the next attempt can complete
+- [x] The demo fault is off unless explicitly enabled
+- [x] Intake consumes `payment.completed` and updates `claim_view` payment columns in the same transaction as the intake inbox row
 
 Failure tests:
 
-- [ ] The same `claim.approved` delivered five times creates one `COMPLETED` payment and one ledger row
-- [ ] Two `claim.approved` events with different event ids and the same claim id create one payment and one ledger row
-- [ ] A redelivery that finds `PENDING` and no inbox row resumes, posts no second ledger row, and writes the inbox row only in the completion transaction
-- [ ] Crash after the ledger commit and before completion, then resume: still one ledger row, and the payment ends `COMPLETED`
-- [ ] A completion update that matches zero rows writes no second `payment.completed` outbox row
-- [ ] Crash after the Kafka send and before the payment outbox row is marked published: the consumer sees the inbox row and the ledger row count stays the same
-- [ ] A poison approval creates one `dead_letters` row, lands on `claim.approved.dlt`, and leaves `payments` empty
-- [ ] A transient ledger error that succeeds on a later attempt writes no `dead_letters` row and completes one payment
-- [ ] A transient failure that exhausts 5 attempts writes one `TRANSIENT` dead letter, leaves the payment `PENDING` if it was already reserved, and does not complete it
-- [ ] Replay of that dead letter resumes the `PENDING` payment, completes it once, and a second replay does not add a ledger row
-- [ ] Stale-`PENDING` recovery completes a row that has a committed ledger entry and no inbox row, and the ledger still has one row
-- [ ] Stale-`PENDING` recovery posts a missing ledger entry once and then completes that payment
-- [ ] The demo fault fires on the first attempt only; the following attempt completes the same payment with one ledger row
-- [ ] A denied claim has no payment row and no ledger row
+- [x] The same `claim.approved` delivered five times creates one `COMPLETED` payment and one ledger row
+- [x] Two `claim.approved` events with different event ids and the same claim id create one payment and one ledger row
+- [x] A redelivery that finds `PENDING` and no inbox row resumes, posts no second ledger row, and writes the inbox row only in the completion transaction
+- [x] Crash after the ledger commit and before completion, then resume: still one ledger row, and the payment ends `COMPLETED`
+- [x] A completion update that matches zero rows writes no second `payment.completed` outbox row
+- [x] Crash after the Kafka send and before the payment outbox row is marked published: the consumer sees the inbox row and the ledger row count stays the same
+- [x] A poison approval creates one `dead_letters` row, lands on `claim.approved.dlt`, and leaves `payments` empty
+- [x] A transient ledger error that succeeds on a later attempt writes no `dead_letters` row and completes one payment
+- [x] A transient failure that exhausts 5 attempts writes one `TRANSIENT` dead letter, leaves the payment `PENDING` if it was already reserved, and does not complete it
+- [x] Replay of that dead letter resumes the `PENDING` payment, completes it once, and a second replay does not add a ledger row
+- [x] Stale-`PENDING` recovery completes a row that has a committed ledger entry and no inbox row, and the ledger still has one row
+- [x] Stale-`PENDING` recovery posts a missing ledger entry once and then completes that payment
+- [x] The demo fault fires on the first attempt only; the following attempt completes the same payment with one ledger row
+- [x] A denied claim has no payment row and no ledger row
 
 Exit checks:
 
-- [ ] Every failure test above passes and CI runs them
-- [ ] The console is still absent
+- [x] Every failure test above passes and CI runs them
+- [x] The console is still absent
+
+Live verification: all three Compose services became healthy; each service returned HTTP 200 for health, Swagger UI, and OpenAPI docs. An approved synthetic claim reached `COMPLETED` with exactly one payment and ledger row; a denied claim had no payment or ledger rows. Payment dead-letter and stale-recovery APIs responded successfully.
 
 ## M5 — Operations console
 
@@ -294,3 +296,4 @@ Exit checks:
 | 2026-12-25 | M1 completed: Compose infrastructure and three service skeletons are healthy; connectivity tests pass locally and through the Maven wrapper. |
 | 2026-12-25 | M2 completed: intake idempotency, concurrent submit, outbox relay, Swagger UI, and live replay behavior pass. |
 | 2026-12-25 | M3 completed: adjudication, retries/DLT/replay, decision projection, full Maven verification, and Compose claim-flow smoke test pass. |
+| 2026-12-25 | M4 completed: payment reservation/ledger/completion guarantees, DLT/replay, stale recovery, one-shot fault, intake payment projection, full Maven verification, and Compose approve/deny smoke tests pass. |
