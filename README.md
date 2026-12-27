@@ -269,6 +269,31 @@ npm test
 npm run build
 ```
 
+### End-to-end UI tests (Playwright)
+
+The Angular console includes a Playwright end-to-end test suite at
+`claim-console/tests/e2e/`. Tests cover claim submission, claim detail /
+timeline, dead-letter queues, and the demo fault panel, each capturing
+screenshots, traces, and video.
+
+```powershell
+Set-Location claim-console
+npm run e2e           # run all E2E tests
+npm run e2e:report    # open the HTML report in your browser
+```
+
+Test artifacts (screenshots, traces, videos, HTML report) are generated in
+`claim-console/test-results/` and `claim-console/tests/e2e/playwright-report/`
+and are gitignored.
+
+### Demo video
+
+A recorded walkthrough of submitting a claim through the console:
+
+[![ClaimFlow demo video](docs/claim-submit-demo.webm)](docs/claim-submit-demo.webm)
+
+Click the image to play the video (GitHub renders `.webm` inline).
+
 GitHub Actions runs backend verification and the console install, tests, and production build on
 pushes and pull requests.
 

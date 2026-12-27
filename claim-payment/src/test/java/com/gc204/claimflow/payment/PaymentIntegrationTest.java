@@ -40,6 +40,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
+import com.gc204.claimflow.payment.service.DemoFault;
+import com.gc204.claimflow.payment.service.PaymentReservationService;
+import com.gc204.claimflow.payment.service.PaymentCompletionService;
+import com.gc204.claimflow.payment.service.SyntheticLedgerService;
+import com.gc204.claimflow.payment.model.ApprovedPayment;
+import com.gc204.claimflow.payment.model.PaymentRecord;
+import com.gc204.claimflow.payment.model.LedgerEntry;
+import com.gc204.claimflow.payment.model.LedgerPort;
+import com.gc204.claimflow.payment.kafka.PaymentOutboxRelay;
+import com.gc204.claimflow.payment.exception.TransientProcessingException;
 
 @SpringBootTest(properties = {
     "claimflow.payment.demo-fault.enabled=true",
