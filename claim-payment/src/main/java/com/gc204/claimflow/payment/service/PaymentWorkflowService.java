@@ -12,6 +12,20 @@ import com.gc204.claimflow.payment.model.LedgerEntry;
 import com.gc204.claimflow.payment.model.LedgerPort;
 import com.gc204.claimflow.payment.model.PaymentRecord;
 
+/**
+ * Payment workflow service.
+ * <p>
+ * Orchestrates the end-to-end payment flow for an approved claim:
+ * <ol>
+ *   <li>Parse and validate a {@code claim.approved} event from the adjudication service.</li>
+ *   <li>Reserve (create a PENDING) payment record.</li>
+ *   <li>Post the amount to the synthetic ledger.</li>
+ *   <li>Mark the payment as COMPLETED once the ledger commit succeeds.</li>
+ * </ol>
+ * The service supports resumable processing so a failed ledger commit or
+ * completion can be retried safely without double-charging.
+ * </p>
+ */
 @Service
 public class PaymentWorkflowService {
     private final ObjectMapper objectMapper;
@@ -33,29 +47,61 @@ public class PaymentWorkflowService {
         this.demoFault = demoFault;
     }
 
+    /**
+     * Process a {@code claim.approved} event end to end.
+     * <p>
+     * Parses the approval message, reserves a payment record, then resumes
+     * the workflow which posts to the ledger and marks the payment complete.
+     * </p>
+     *
+     * @param message raw JSON {@code claim.approved} event envelope
+     */
     public void process(String message) {
         ApprovedPayment approval = parseAndValidate(message);
         PaymentRecord payment = reservationService.reserve(approval);
         resume(payment, approval.eventId());
     }
 
+    /**
+     * Resume payment processing by payment id and event id.
+     *
+     * @param paymentId the payment record identifier
+     * @param eventId   the originating event identifier
+     * @return {@code true} if the payment was newly completed, {@code false} if it was already done
+     */
     public boolean resume(UUID paymentId, UUID eventId) {
         return resume(reservationService.findById(paymentId), eventId);
     }
 
+    /**
+     * Resume payment processing for a given payment record.
+     * <p>
+     * If the payment is already COMPLETED, acknowledges completion and returns
+     * {@code false} without re-posting to the ledger, making this method safe
+     * to retry after a partial failure.
+     * </p>
+     *
+     * @param payment the payment record to process
+     * @param eventId the originating event identifier
+     * @return {@code true} if the payment was newly completed, {@code false} if already done
+     */
     public boolean resume(PaymentRecord payment, UUID eventId) {
         PaymentRecord current = reservationService.findById(payment.id());
         if ("COMPLETED".equals(current.status())) {
+            // Already completed -- acknowledge and skip ledger posting to avoid double-charge.
             completionService.acknowledgeCompleted(current, eventId);
             return false;
         }
 
+        // Post the reserved amount to the synthetic ledger.
         LedgerEntry ledgerEntry = ledgerPort.post(current);
+        // Injection point for testing transient faults after ledger commit.
         demoFault.afterLedgerCommit();
         if (completionService.complete(current, ledgerEntry, eventId)) {
             return true;
         }
 
+        // Confirm the completion actually persisted; if not, something went wrong.
         PaymentRecord completed = reservationService.findById(current.id());
         if (!"COMPLETED".equals(completed.status())) {
             throw new IllegalStateException("Payment completion did not update a PENDING payment");
@@ -64,6 +110,19 @@ public class PaymentWorkflowService {
         return false;
     }
 
+    /**
+     * Parse and validate a {@code claim.approved} approval message.
+     * <p>
+     * Validates the event envelope (event id, claim id, correlation id,
+     * occurred at, event type, event version) and the payload
+     * (decision id, payable amount, rule trace). Any invalid message is
+     * treated as a poison message.
+     * </p>
+     *
+     * @param message raw JSON approval event envelope
+     * @return the parsed and validated {@link ApprovedPayment}
+     * @throws PoisonMessageException if the message is invalid JSON or fails schema validation
+     */
     private ApprovedPayment parseAndValidate(String message) {
         final JsonNode envelope;
         try {
@@ -107,6 +166,14 @@ public class PaymentWorkflowService {
         return new ApprovedPayment(eventId, claimId, envelope.get("correlationId").asText(), amount.asLong());
     }
 
+    /**
+     * Parse a textual UUID field from a JSON node.
+     *
+     * @param node the JSON node to read from
+     * @param field the field name
+     * @return the parsed UUID
+     * @throws PoisonMessageException if the field is missing or not a valid UUID
+     */
     private UUID uuid(JsonNode node, String field) {
         try {
             return UUID.fromString(text(node, field));
@@ -115,6 +182,14 @@ public class PaymentWorkflowService {
         }
     }
 
+    /**
+     * Require that a JSON node contains a non-blank textual value for a field.
+     *
+     * @param node the JSON node to read from
+     * @param field the field name to require
+     * @return the textual value of the field
+     * @throws PoisonMessageException if the field is missing, non-textual, or blank
+     */
     private String text(JsonNode node, String field) {
         JsonNode value = node.get(field);
         if (value == null || !value.isTextual() || value.asText().isBlank()) {

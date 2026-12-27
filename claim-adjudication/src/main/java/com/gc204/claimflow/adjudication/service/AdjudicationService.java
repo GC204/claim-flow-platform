@@ -18,6 +18,30 @@ import org.springframework.transaction.annotation.Transactional;
 import com.gc204.claimflow.adjudication.exception.PoisonMessageException;
 import com.gc204.claimflow.adjudication.model.ClaimReceivedProcessor;
 
+/**
+ * Claim adjudication service.
+ * <p>
+ * Consumes {@code claim.received} events, validates the policy against the
+ * incident, produces an approve/deny decision, and persists the outcome using
+ * the transactional outbox pattern so that downstream services (intake, payment)
+ * receive a reliable {@code claim.approved} or {@code claim.denied} event.
+ * </p>
+ *
+ * <h3>Processing flow</h3>
+ * <ol>
+ *   <li>Parse and validate the incoming JSON event envelope.</li>
+ *   <li>Insert into the {@code inbox} table with
+ *       {@code ON CONFLICT DO NOTHING} for at-least-once idempotent processing.</li>
+ *   <li>Evaluate coverage rules (policy active, within limit, above deductible).</li>
+ *   <li>Insert a decision row into {@code decisions} keyed by claim id.</li>
+ *   <li>Publish an outcome event to the {@code outbox} table for Kafka delivery.</li>
+ * </ol>
+ *
+ * <h3>Idempotency</h3>
+ * Processing a duplicate {@code claim.received} event for the same
+ * {@code (consumer_name, event_id)} is a no-op because the inbox insert
+ * conflicts and returns zero rows.
+ */
 @Service
 public class AdjudicationService implements ClaimReceivedProcessor {
     private static final String CONSUMER_NAME = "claim-adjudication";
@@ -30,6 +54,15 @@ public class AdjudicationService implements ClaimReceivedProcessor {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * Process a {@code claim.received} event within a single transaction.
+     * <p>
+     * The method is idempotent: re-processing the same event id for this
+     * consumer is a no-op thanks to the inbox unique constraint.
+     * </p>
+     *
+     * @param message raw JSON event envelope as a string
+     */
     @Override
     @Transactional
     public void process(String message) {
@@ -41,6 +74,8 @@ public class AdjudicationService implements ClaimReceivedProcessor {
         LocalDate incidentDate = LocalDate.parse(payload.get("incidentDate").asText());
         long claimedAmountCents = payload.get("claimedAmountCents").asLong();
 
+        // Record the event in the inbox for idempotent, at-least-once processing.
+        // ON CONFLICT DO NOTHING makes duplicate event ids a safe no-op.
         int inboxInserted = jdbcTemplate.update(
                 """
                 INSERT INTO inbox (consumer_name, event_id, processed_at)
@@ -51,13 +86,18 @@ public class AdjudicationService implements ClaimReceivedProcessor {
                 eventId,
                 Timestamp.from(Instant.now()));
         if (inboxInserted == 0) {
+            // Event already processed for this consumer -- nothing to do.
             return;
         }
 
+        // Evaluate coverage rules and produce an approve/deny decision with a rule trace.
         Evaluation evaluation = evaluate(policyNumber, incidentDate, claimedAmountCents);
         UUID decisionId = UUID.randomUUID();
         Instant now = Instant.now();
         String ruleTrace = writeJson(evaluation.ruleTrace());
+
+        // Persist the decision keyed by claim id; ON CONFLICT DO NOTHING guards
+        // against duplicate decisions for the same claim.
         int decisionInserted = jdbcTemplate.update(
                 """
                 INSERT INTO decisions (
@@ -75,9 +115,11 @@ public class AdjudicationService implements ClaimReceivedProcessor {
                 ruleTrace,
                 Timestamp.from(now));
         if (decisionInserted == 0) {
+            // A decision for this claim already exists -- nothing to do.
             return;
         }
 
+        // Build and publish the outcome event to the outbox table for Kafka delivery.
         String eventType = evaluation.approved() ? "claim.approved" : "claim.denied";
         Map<String, Object> outputPayload = new LinkedHashMap<>();
         outputPayload.put("decisionId", decisionId.toString());
@@ -108,6 +150,13 @@ public class AdjudicationService implements ClaimReceivedProcessor {
                 Timestamp.from(now));
     }
 
+    /**
+     * Parse and validate a {@code claim.received} event envelope.
+     *
+     * @param message raw JSON event envelope
+     * @return the parsed {@link JsonNode} envelope
+     * @throws PoisonMessageException if the message is invalid JSON or fails schema validation
+     */
     private JsonNode parseAndValidate(String message) {
         final JsonNode envelope;
         try {
@@ -158,6 +207,14 @@ public class AdjudicationService implements ClaimReceivedProcessor {
         return envelope;
     }
 
+    /**
+     * Require that a JSON node contains a non-blank textual value for a field.
+     *
+     * @param object the JSON object to read from
+     * @param field  the field name to require
+     * @return the textual value of the field
+     * @throws PoisonMessageException if the field is missing, non-textual, or blank
+     */
     private String requireText(JsonNode object, String field) {
         JsonNode value = object.get(field);
         if (value == null || !value.isTextual() || value.asText().isBlank()) {
@@ -166,6 +223,14 @@ public class AdjudicationService implements ClaimReceivedProcessor {
         return value.asText();
     }
 
+    /**
+     * Evaluate coverage rules against the policy catalog.
+     *
+     * @param policyNumber        the policy number to look up
+     * @param incidentDate        the date of the incident
+     * @param claimedAmountCents  the amount claimed in cents
+     * @return an {@link Evaluation} describing approval/denial plus a rule trace
+     */
     private Evaluation evaluate(String policyNumber, LocalDate incidentDate, long claimedAmountCents) {
         List<String> trace = new ArrayList<>();
         Policy policy;
@@ -209,6 +274,13 @@ public class AdjudicationService implements ClaimReceivedProcessor {
         return Evaluation.approved(payableAmountCents, trace);
     }
 
+    /**
+     * Serialize a value to JSON using the configured ObjectMapper.
+     *
+     * @param value the object to serialize
+     * @return JSON string representation
+     * @throws IllegalStateException if serialization fails
+     */
     private String writeJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
@@ -217,6 +289,15 @@ public class AdjudicationService implements ClaimReceivedProcessor {
         }
     }
 
+    /**
+     * Policy record loaded from the {@code policy_catalog} table.
+     *
+     * @param termStart          policy start date
+     * @param termEnd            policy end date
+     * @param status             policy status (e.g. ACTIVE)
+     * @param coverageLimitCents maximum covered amount in cents
+     * @param deductibleCents    deductible subtracted before payout in cents
+     */
     private record Policy(
             LocalDate termStart,
             LocalDate termEnd,
@@ -225,6 +306,14 @@ public class AdjudicationService implements ClaimReceivedProcessor {
             long deductibleCents) {
     }
 
+    /**
+     * Adjudication evaluation result with a human-readable rule trace.
+     *
+     * @param approved            whether the claim was approved
+     * @param reasonCode          denial reason code (null when approved)
+     * @param payableAmountCents  amount payable in cents (null when denied)
+     * @param ruleTrace           ordered list of rule check names applied
+     */
     private record Evaluation(
             boolean approved,
             String reasonCode,
