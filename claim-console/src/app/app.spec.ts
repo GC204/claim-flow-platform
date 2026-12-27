@@ -79,7 +79,9 @@ describe('ClaimFlow console', () => {
 
     const app = fixture.componentInstance;
     const key = app.idempotencyKey;
-    app.submitClaim();
+
+    // Emit submit from the ClaimSubmit child component
+    app.onSubmit({ draft: app.claimDraft, idempotencyKey: key });
 
     const submit = http.expectOne('/api/intake/claims');
     expect(submit.request.method).toBe('POST');
@@ -87,12 +89,6 @@ describe('ClaimFlow console', () => {
     submit.flush({ id: 'existing-claim-id' }, { status: 200, statusText: 'OK' });
 
     http.expectOne('/api/intake/claims').flush([existingClaim]);
-    http.expectOne('/api/intake/claims/existing-claim-id/timeline').flush({
-      claim: { claimId: 'existing-claim-id' },
-      receivedAt: '2026-12-25T00:00:00Z',
-      decision: null,
-      payment: null,
-    });
     http.expectOne('/api/adjudication/ops/dead-letters').flush({
       unreplayedCount: 0,
       deadLetters: [],
