@@ -103,6 +103,6 @@ describe('ClaimFlow console', () => {
       failuresTriggered: 0,
     });
 
-    expect(app.notice()).toContain('original submission');
+    expect(app.notificationService.list().some((n) => n.message.includes('original submission'))).toBe(true);
   });
 });

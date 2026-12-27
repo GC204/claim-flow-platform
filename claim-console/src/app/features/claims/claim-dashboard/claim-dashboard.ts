@@ -1,19 +1,19 @@
 import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { NgClass } from '@angular/common';
 import { interval, Subscription } from 'rxjs';
 import { ClaimsService } from '../../../core/services/claims.service';
 import { DeadLettersService } from '../../../core/services/dead-letters.service';
 import { DemoFaultService } from '../../../core/services/demo-fault.service';
+import { NotificationService } from '../../../core/services/notification.service';
 import { ClaimDraft, ClaimListItem } from '../../../core/models/claim.models';
 import { DeadLetterSummary, DemoFaultStatus } from '../../../core/models/dead-letter.models';
 import { MetricCard } from '../../../shared/components/metric-card/metric-card';
-import { Alert } from '../../../shared/components/alert/alert';
+import { NotificationToast } from '../../../shared/components/notification-toast/notification-toast';
 import { ClaimList } from '../claim-list/claim-list';
 import { ClaimSubmit } from '../claim-submit/claim-submit';
 
 @Component({
-  imports: [MetricCard, Alert, ClaimList, ClaimSubmit],
+  imports: [MetricCard, NotificationToast, ClaimList, ClaimSubmit],
   selector: 'app-claim-dashboard',
   styleUrl: './claim-dashboard.css',
   template: `
@@ -26,12 +26,11 @@ import { ClaimSubmit } from '../claim-submit/claim-submit';
       <div class="service-indicator"><span class="live-dot"></span> Live service data</div>
     </section>
 
-    @if (error(); as err) {
-      <app-alert [message]="err" [variant]="'error'" (dismiss)="onErrorDismiss()" />
-    }
-    @if (notice(); as msg) {
-      <app-alert [message]="msg" [variant]="'success'" (dismiss)="onNoticeDismiss()" />
-    }
+    <div class="toast-container">
+      @for (n of notificationService.list(); track n.id) {
+        <app-notification-toast [notification]="n" (dismiss)="notificationService.dismiss(n.id)" />
+      }
+    </div>
 
     <section class="metrics" aria-label="Claim totals">
       <app-metric-card label="Claims received" [value]="claims().length" footnote="Across all policies" />
@@ -44,7 +43,7 @@ import { ClaimSubmit } from '../claim-submit/claim-submit';
       <app-claim-submit
         [draft]="claimDraft"
         [idempotencyKey]="idempotencyKey"
-        [isSubmitting]="isSubmitting()"
+        [isSubmitting]="submitting()"
         (submit)="onSubmit($event)"
         (newKey)="onNewKey()">
       </app-claim-submit>
@@ -72,7 +71,10 @@ import { ClaimSubmit } from '../claim-submit/claim-submit';
               <div class="dead-letter-row">
                 <div><strong>{{ letter.originalTopic }}</strong><small>{{ letter.failureType }} · {{ letter.attempts }} attempt(s)</small></div>
                 <button class="button button-quiet button-small" type="button"
-                        (click)="onReplayDeadLetter('adjudication', letter.id)">Replay</button>
+                        (click)="onReplayDeadLetter('adjudication', letter.id)"
+                        [disabled]="replaying() === letter.id">
+                  {{ replaying() === letter.id ? 'Replaying…' : 'Replay' }}
+                </button>
               </div>
             } @empty {
               <p class="queue-empty">No unreplayed adjudication messages.</p>
@@ -84,7 +86,10 @@ import { ClaimSubmit } from '../claim-submit/claim-submit';
               <div class="dead-letter-row">
                 <div><strong>{{ letter.originalTopic }}</strong><small>{{ letter.failureType }} · {{ letter.attempts }} attempt(s)</small></div>
                 <button class="button button-quiet button-small" type="button"
-                        (click)="onReplayDeadLetter('payment', letter.id)">Replay</button>
+                        (click)="onReplayDeadLetter('payment', letter.id)"
+                        [disabled]="replaying() === letter.id">
+                  {{ replaying() === letter.id ? 'Replaying…' : 'Replay' }}
+                </button>
               </div>
             } @empty {
               <p class="queue-empty">No unreplayed payment messages.</p>
@@ -111,8 +116,8 @@ import { ClaimSubmit } from '../claim-submit/claim-submit';
           </div>
           <p class="form-hint">The next approved payment fails once after the ledger commit, then retries safely.</p>
           <button class="button button-secondary" type="button" (click)="onArmDemoFault()"
-                  [disabled]="!fault.enabled || fault.armed">
-            {{ fault.armed ? 'Waiting for next approval' : 'Arm next approval' }}
+                  [disabled]="!fault.enabled || fault.armed || arming()">
+            {{ arming() ? 'Arming…' : (fault.armed ? 'Waiting for next approval' : 'Arm next approval') }}
           </button>
           @if (!fault.enabled) {
             <p class="setup-hint">Start payment with <code>CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED=true</code> to enable.</p>
@@ -130,10 +135,10 @@ export class ClaimDashboard implements OnInit, OnDestroy {
   readonly adjudicationDeadLetters = signal<DeadLetterSummary | null>(null);
   readonly paymentDeadLetters = signal<DeadLetterSummary | null>(null);
   readonly demoFault = signal<DemoFaultStatus | null>(null);
-  readonly isSubmitting = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly notice = signal<string | null>(null);
-  readonly replayingId = signal<string | null>(null);
+
+  readonly submitting = signal(false);
+  readonly replaying = signal<string | null>(null);
+  readonly arming = signal(false);
 
   readonly claimDraft: ClaimDraft = {
     policyNumber: 'POL-100',
@@ -159,6 +164,7 @@ export class ClaimDashboard implements OnInit, OnDestroy {
   private refreshSubscription?: Subscription;
 
   constructor(
+    public readonly notificationService: NotificationService,
     private readonly router: Router,
     private readonly claimsService: ClaimsService,
     private readonly deadLettersService: DeadLettersService,
@@ -175,9 +181,6 @@ export class ClaimDashboard implements OnInit, OnDestroy {
   }
 
   refresh(silent = false): void {
-    if (!silent) {
-      this.error.set(null);
-    }
     this.loadClaims(silent);
     this.loadDeadLetters(silent);
     this.loadDemoFault(silent);
@@ -187,73 +190,66 @@ export class ClaimDashboard implements OnInit, OnDestroy {
     this.router.navigate(['/claims', claimId]);
   }
 
-  onErrorDismiss(): void {
-    this.error.set(null);
-  }
-
-  onNoticeDismiss(): void {
-    this.notice.set(null);
-  }
-
   onNewKey(): void {
     this.idempotencyKey = this.newKey();
-    this.notice.set('A new idempotency key is ready.');
+    this.notificationService.success('A new idempotency key is ready.');
   }
 
   onSubmit(event: { draft: ClaimDraft; idempotencyKey: string }): void {
-    if (this.isSubmitting()) {
+    if (this.submitting()) {
       return;
     }
-    this.error.set(null);
-    this.notice.set(null);
-    this.isSubmitting.set(true);
+    this.submitting.set(true);
 
     this.claimsService.submitClaim(event.draft, event.idempotencyKey).subscribe({
       next: (response) => {
-        this.isSubmitting.set(false);
+        this.submitting.set(false);
         if (!response.body) {
-          this.error.set('Intake returned an empty claim response.');
+          this.notificationService.error('Intake returned an empty claim response.');
           return;
         }
         this.selectedClaimId.set(response.body.id);
-        this.notice.set(
+        this.notificationService.success(
           response.status === 200
             ? 'This key already has a claim. The original submission is selected.'
             : 'Claim submitted. Follow its progress in the timeline.',
         );
         this.refresh(true);
       },
-      error: (requestError: unknown) => {
-        this.isSubmitting.set(false);
-        this.error.set(requestError as string);
+      error: () => {
+        this.submitting.set(false);
+        this.notificationService.error('Failed to submit claim. Please try again.');
       },
     });
   }
 
   onReplayDeadLetter(owner: 'adjudication' | 'payment', deadLetterId: string): void {
-    this.error.set(null);
-    this.replayingId.set(deadLetterId);
+    this.replaying.set(deadLetterId);
     this.deadLettersService.replayDeadLetter(owner, deadLetterId).subscribe({
       next: () => {
-        this.replayingId.set(null);
-        this.notice.set('Replay accepted. The unreplayed count will refresh shortly.');
+        this.replaying.set(null);
+        this.notificationService.success('Replay accepted. The unreplayed count will refresh shortly.');
         this.loadDeadLetters(true);
       },
-      error: (requestError: unknown) => {
-        this.replayingId.set(null);
-        this.error.set(requestError as string);
+      error: () => {
+        this.replaying.set(null);
+        this.notificationService.error('Failed to replay dead letter. Please try again.');
       },
     });
   }
 
   onArmDemoFault(): void {
-    this.error.set(null);
+    this.arming.set(true);
     this.demoFaultService.armDemoFault().subscribe({
       next: (status) => {
+        this.arming.set(false);
         this.demoFault.set(status);
-        this.notice.set('One-shot fault armed for the next approved payment.');
+        this.notificationService.success('One-shot fault armed for the next approved payment.');
       },
-      error: (requestError: unknown) => this.error.set(requestError as string),
+      error: () => {
+        this.arming.set(false);
+        this.notificationService.error('Failed to arm demo fault. Please try again.');
+      },
     });
   }
 
@@ -271,9 +267,9 @@ export class ClaimDashboard implements OnInit, OnDestroy {
           this.selectedClaimId.set(null);
         }
       },
-      error: (requestError: unknown) => {
+      error: () => {
         if (!silent) {
-          this.error.set(requestError as string);
+          this.notificationService.error('Failed to load claims. Please try again.');
         }
       },
     });
@@ -282,17 +278,17 @@ export class ClaimDashboard implements OnInit, OnDestroy {
   private loadDeadLetters(silent: boolean): void {
     this.deadLettersService.loadDeadLetters('adjudication').subscribe({
       next: (summary) => this.adjudicationDeadLetters.set(summary),
-      error: (requestError: unknown) => {
+      error: () => {
         if (!silent) {
-          this.error.set(requestError as string);
+          this.notificationService.error('Failed to load adjudication dead letters.');
         }
       },
     });
     this.deadLettersService.loadDeadLetters('payment').subscribe({
       next: (summary) => this.paymentDeadLetters.set(summary),
-      error: (requestError: unknown) => {
+      error: () => {
         if (!silent) {
-          this.error.set(requestError as string);
+          this.notificationService.error('Failed to load payment dead letters.');
         }
       },
     });
@@ -301,9 +297,9 @@ export class ClaimDashboard implements OnInit, OnDestroy {
   private loadDemoFault(silent: boolean): void {
     this.demoFaultService.loadStatus().subscribe({
       next: (status) => this.demoFault.set(status),
-      error: (requestError: unknown) => {
+      error: () => {
         if (!silent) {
-          this.error.set(requestError as string);
+          this.notificationService.error('Failed to load demo fault configuration.');
         }
       },
     });
