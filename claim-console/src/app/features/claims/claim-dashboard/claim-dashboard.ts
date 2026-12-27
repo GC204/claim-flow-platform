@@ -1,89 +1,26 @@
-import { CurrencyPipe, DatePipe, NgClass } from '@angular/common';
-import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { CurrencyPipe, DatePipe, NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { interval, Subscription } from 'rxjs';
-
-interface ClaimRequest {
-  policyNumber: string;
-  claimantName: string;
-  incidentDate: string;
-  claimedAmountCents: number;
-  description: string;
-}
-
-interface ClaimResponse {
-  id: string;
-}
-
-interface ClaimListItem {
-  claimId: string;
-  policyNumber: string;
-  claimantName: string;
-  incidentDate: string;
-  claimedAmountCents: number;
-  description: string;
-  receivedAt: string;
-  decisionOutcome: string | null;
-  reasonCode: string | null;
-  ruleTrace: string[];
-  payableAmountCents: number | null;
-  decidedAt: string | null;
-  paymentId: string | null;
-  paymentStatus: string | null;
-  ledgerRef: string | null;
-  paidAt: string | null;
-}
-
-interface ClaimTimelineResponse {
-  claim: ClaimListItem;
-  receivedAt: string;
-  decision: {
-    outcome: string;
-    reasonCode: string | null;
-    ruleTrace: string[];
-    payableAmountCents: number | null;
-    decidedAt: string;
-  } | null;
-  payment: {
-    paymentId: string;
-    status: string;
-    ledgerRef: string;
-    amountCents: number;
-    paidAt: string;
-  } | null;
-}
-
-interface DeadLetter {
-  id: string;
-  originalTopic: string;
-  eventId: string;
-  failureType: string;
-  attempts: number;
-  createdAt: string;
-}
-
-interface DeadLetterSummary {
-  unreplayedCount: number;
-  deadLetters: DeadLetter[];
-}
-
-interface DemoFaultStatus {
-  enabled: boolean;
-  armed: boolean;
-  failuresTriggered: number;
-}
+import { ClaimsService } from '../../../core/services/claims.service';
+import { DeadLettersService } from '../../../core/services/dead-letters.service';
+import { DemoFaultService } from '../../../core/services/demo-fault.service';
+import {
+  ClaimDraft,
+  ClaimListItem,
+} from '../../../core/models/claim.models';
+import { DeadLetterSummary, DemoFaultStatus } from '../../../core/models/dead-letter.models';
 
 @Component({
-  imports: [CurrencyPipe, DatePipe, FormsModule, NgClass],
-  selector: 'app-root',
-  styleUrl: './app.css',
-  templateUrl: './app.html',
+  imports: [CurrencyPipe, FormsModule, NgClass],
+  selector: 'app-claim-dashboard',
+  styleUrl: './claim-dashboard.css',
+  templateUrl: './claim-dashboard.html',
 })
-export class App implements OnInit, OnDestroy {
+export class ClaimDashboard implements OnInit, OnDestroy {
   readonly claims = signal<ClaimListItem[]>([]);
   readonly selectedClaimId = signal<string | null>(null);
-  readonly timeline = signal<ClaimTimelineResponse | null>(null);
   readonly adjudicationDeadLetters = signal<DeadLetterSummary | null>(null);
   readonly paymentDeadLetters = signal<DeadLetterSummary | null>(null);
   readonly demoFault = signal<DemoFaultStatus | null>(null);
@@ -91,6 +28,16 @@ export class App implements OnInit, OnDestroy {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly replayingId = signal<string | null>(null);
+
+  readonly claimDraft: ClaimDraft = {
+    policyNumber: 'POL-100',
+    claimantName: 'Synthetic Claimant',
+    incidentDate: '2026-12-20',
+    claimedAmountCents: 5000,
+    description: 'Synthetic collision',
+  };
+  idempotencyKey = this.newKey();
+
   readonly approvedCount = computed(
     () => this.claims().filter((claim) => claim.decisionOutcome === 'APPROVED').length,
   );
@@ -103,18 +50,14 @@ export class App implements OnInit, OnDestroy {
       (this.paymentDeadLetters()?.unreplayedCount ?? 0),
   );
 
-  readonly claimDraft: ClaimRequest = {
-    policyNumber: 'POL-100',
-    claimantName: 'Synthetic Claimant',
-    incidentDate: '2026-12-20',
-    claimedAmountCents: 5000,
-    description: 'Synthetic collision',
-  };
-  idempotencyKey = this.newKey();
-
   private refreshSubscription?: Subscription;
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly router: Router,
+    private readonly claimsService: ClaimsService,
+    private readonly deadLettersService: DeadLettersService,
+    private readonly demoFaultService: DemoFaultService,
+  ) {}
 
   ngOnInit(): void {
     this.refresh(true);
@@ -139,9 +82,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   selectClaim(claimId: string): void {
-    this.selectedClaimId.set(claimId);
-    this.timeline.set(null);
-    this.loadTimeline(claimId);
+    this.router.navigate(['/claims', claimId]);
   }
 
   newIdempotencyKey(): void {
@@ -157,11 +98,8 @@ export class App implements OnInit, OnDestroy {
     this.notice.set(null);
     this.isSubmitting.set(true);
 
-    this.http
-      .post<ClaimResponse>('/api/intake/claims', this.claimDraft, {
-        headers: new HttpHeaders({ 'Idempotency-Key': this.idempotencyKey }),
-        observe: 'response',
-      })
+    this.claimsService
+      .submitClaim(this.claimDraft, this.idempotencyKey)
       .subscribe({
         next: (response) => {
           this.isSubmitting.set(false);
@@ -179,7 +117,7 @@ export class App implements OnInit, OnDestroy {
         },
         error: (requestError: unknown) => {
           this.isSubmitting.set(false);
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         },
       });
   }
@@ -200,8 +138,8 @@ export class App implements OnInit, OnDestroy {
   replayDeadLetter(owner: 'adjudication' | 'payment', deadLetterId: string): void {
     this.error.set(null);
     this.replayingId.set(deadLetterId);
-    this.http
-      .post<void>(`/api/${owner}/ops/dead-letters/${deadLetterId}/replay`, null)
+    this.deadLettersService
+      .replayDeadLetter(owner, deadLetterId)
       .subscribe({
         next: () => {
           this.replayingId.set(null);
@@ -210,24 +148,26 @@ export class App implements OnInit, OnDestroy {
         },
         error: (requestError: unknown) => {
           this.replayingId.set(null);
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         },
       });
   }
 
   armDemoFault(): void {
     this.error.set(null);
-    this.http.post<DemoFaultStatus>('/api/payment/ops/payments/demo-fault/arm', null).subscribe({
-      next: (status) => {
-        this.demoFault.set(status);
-        this.notice.set('One-shot fault armed for the next approved payment.');
-      },
-      error: (requestError: unknown) => this.error.set(this.errorMessage(requestError)),
-    });
+    this.demoFaultService
+      .armDemoFault()
+      .subscribe({
+        next: (status) => {
+          this.demoFault.set(status);
+          this.notice.set('One-shot fault armed for the next approved payment.');
+        },
+        error: (requestError: unknown) => this.error.set(requestError as string),
+      });
   }
 
   private loadClaims(silent: boolean): void {
-    this.http.get<ClaimListItem[]>('/api/intake/claims').subscribe({
+    this.claimsService.loadClaims().subscribe({
       next: (claims) => {
         this.claims.set(claims);
         const selected = this.selectedClaimId();
@@ -235,56 +175,58 @@ export class App implements OnInit, OnDestroy {
           return;
         }
         if (claims.length > 0) {
-          this.selectClaim(claims[0].claimId);
+          this.selectedClaimId.set(claims[0].claimId);
         } else {
           this.selectedClaimId.set(null);
-          this.timeline.set(null);
         }
       },
       error: (requestError: unknown) => {
         if (!silent) {
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         }
       },
     });
   }
 
   private loadTimeline(claimId: string, silent = false): void {
-    this.http.get<ClaimTimelineResponse>(`/api/intake/claims/${claimId}/timeline`).subscribe({
-      next: (timeline) => this.timeline.set(timeline),
+    this.claimsService.loadTimeline(claimId).subscribe({
+      next: (timeline) => {
+        // Timeline is currently not rendered on the dashboard shell;
+        // it will be surfaced on the claim detail route in Phase 2.
+      },
       error: (requestError: unknown) => {
         if (!silent) {
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         }
       },
     });
   }
 
   private loadDeadLetters(silent: boolean): void {
-    this.http.get<DeadLetterSummary>('/api/adjudication/ops/dead-letters').subscribe({
+    this.deadLettersService.loadDeadLetters('adjudication').subscribe({
       next: (summary) => this.adjudicationDeadLetters.set(summary),
       error: (requestError: unknown) => {
         if (!silent) {
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         }
       },
     });
-    this.http.get<DeadLetterSummary>('/api/payment/ops/dead-letters').subscribe({
+    this.deadLettersService.loadDeadLetters('payment').subscribe({
       next: (summary) => this.paymentDeadLetters.set(summary),
       error: (requestError: unknown) => {
         if (!silent) {
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         }
       },
     });
   }
 
   private loadDemoFault(silent: boolean): void {
-    this.http.get<DemoFaultStatus>('/api/payment/ops/payments/demo-fault').subscribe({
+    this.demoFaultService.loadStatus().subscribe({
       next: (status) => this.demoFault.set(status),
       error: (requestError: unknown) => {
         if (!silent) {
-          this.error.set(this.errorMessage(requestError));
+          this.error.set(requestError as string);
         }
       },
     });
@@ -292,20 +234,5 @@ export class App implements OnInit, OnDestroy {
 
   private newKey(): string {
     return globalThis.crypto?.randomUUID?.() ?? `claim-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  }
-
-  private errorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      if (typeof error.error === 'object' && error.error !== null && 'error' in error.error) {
-        const detail = error.error['error'];
-        if (typeof detail === 'string') {
-          return detail;
-        }
-      }
-      return error.status === 0
-        ? 'Could not reach the service. Check that the local stack is running.'
-        : `Request failed with HTTP ${error.status}.`;
-    }
-    return 'An unexpected request error occurred.';
   }
 }

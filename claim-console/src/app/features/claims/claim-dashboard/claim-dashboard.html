@@ -1,0 +1,203 @@
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">CLAIMS WORKSPACE <span>/</span> OVERVIEW</p>
+    <h1>Claims operations</h1>
+    <p class="subtitle">Follow every submission from intake through decision and synthetic payment.</p>
+  </div>
+  <div class="service-indicator"><span class="live-dot"></span> Live service data</div>
+</section>
+
+@if (error()) {
+  <div class="alert alert-error" role="alert">
+    <span>{{ error() }}</span>
+    <button type="button" aria-label="Dismiss error" (click)="error.set(null)">Dismiss</button>
+  </div>
+}
+@if (notice()) {
+  <div class="alert alert-success" role="status">
+    <span>{{ notice() }}</span>
+    <button type="button" aria-label="Dismiss notification" (click)="notice.set(null)">Dismiss</button>
+  </div>
+}
+
+<section class="metrics" aria-label="Claim totals">
+  <article class="metric-card">
+    <span class="metric-label">Claims received</span>
+    <strong>{{ claims().length }}</strong>
+    <span class="metric-footnote">Across all policies</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Approved</span>
+    <strong>{{ approvedCount() }}</strong>
+    <span class="metric-footnote">Straight-through decisions</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Payments completed</span>
+    <strong>{{ paidCount() }}</strong>
+    <span class="metric-footnote">Synthetic ledger entries</span>
+  </article>
+  <article class="metric-card metric-ops">
+    <span class="metric-label">Unreplayed dead letters</span>
+    <strong>{{ totalDeadLetters() }}</strong>
+    <span class="metric-footnote">Adjudication + payment</span>
+  </article>
+</section>
+
+<div class="main-grid">
+  <section class="panel submit-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="eyebrow">INTAKE</p>
+        <h2>Submit a claim</h2>
+      </div>
+      <span class="step-number">01</span>
+    </div>
+    <form #claimFormElement="ngForm" (ngSubmit)="submitClaim()">
+      <label for="policyNumber">Policy number</label>
+      <input id="policyNumber" name="policyNumber" [(ngModel)]="claimDraft.policyNumber" required>
+
+      <label for="claimantName">Claimant name</label>
+      <input id="claimantName" name="claimantName" [(ngModel)]="claimDraft.claimantName" required>
+
+      <div class="form-row">
+        <div>
+          <label for="incidentDate">Incident date</label>
+          <input id="incidentDate" name="incidentDate" type="date" [(ngModel)]="claimDraft.incidentDate" required>
+        </div>
+        <div>
+          <label for="claimedAmountCents">Amount (USD cents)</label>
+          <input id="claimedAmountCents" name="claimedAmountCents" type="number" min="1" step="1"
+                 [(ngModel)]="claimDraft.claimedAmountCents" required>
+        </div>
+      </div>
+
+      <label for="description">Description</label>
+      <textarea id="description" name="description" rows="3" [(ngModel)]="claimDraft.description" required></textarea>
+
+      <div class="idempotency">
+        <div>
+          <label for="idempotencyKey">Idempotency key</label>
+          <code id="idempotencyKey">{{ idempotencyKey }}</code>
+        </div>
+        <button class="button button-quiet button-small" type="button" (click)="newIdempotencyKey()">New key</button>
+      </div>
+
+      <div class="submit-actions">
+        <button class="button button-primary" type="submit"
+                [disabled]="isSubmitting() || !claimFormElement.valid">
+          {{ isSubmitting() ? 'Submitting…' : 'Submit claim' }}
+        </button>
+        <button class="button button-secondary" type="button" (click)="submitClaim()"
+                [disabled]="isSubmitting() || !claimFormElement.valid">
+          Submit again with this key
+        </button>
+      </div>
+      <p class="form-hint">Reuse the key to safely return the original claim instead of creating another.</p>
+    </form>
+  </section>
+
+  <section class="panel claims-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="eyebrow">CLAIM VIEW</p>
+        <h2>Recent claims</h2>
+      </div>
+      <span class="result-count">{{ claims().length }} total</span>
+    </div>
+
+    @if (claims().length === 0) {
+      <div class="empty-state">
+        <span class="empty-icon">+</span>
+        <strong>No claims yet</strong>
+        <p>Submit a synthetic claim to see its journey here.</p>
+      </div>
+    } @else {
+      <div class="claim-list">
+        @for (claim of claims(); track claim.claimId) {
+          <button class="claim-row" type="button"
+                  [class.selected]="selectedClaimId() === claim.claimId"
+                  (click)="selectClaim(claim.claimId)">
+            <span class="claim-avatar">{{ claim.policyNumber.slice(-2) }}</span>
+            <span class="claim-primary">
+              <strong>{{ claim.claimantName }}</strong>
+              <small>{{ claim.policyNumber }} <span>·</span> {{ claim.claimId.slice(0, 8) }}</small>
+            </span>
+            <span class="claim-state">
+              <span [ngClass]="['status-pill', statusClass(claim)]">
+                {{ claim.decisionOutcome || 'RECEIVED' }}
+              </span>
+              <small>{{ claim.claimedAmountCents / 100 | currency:'USD' }}</small>
+            </span>
+          </button>
+        }
+      </div>
+    }
+  </section>
+</div>
+
+<div class="ops-grid">
+  <section class="panel dead-letter-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="eyebrow">DELIVERY OPERATIONS</p>
+        <h2>Dead letters</h2>
+      </div>
+      <span class="result-count">{{ totalDeadLetters() }} unreplayed</span>
+    </div>
+    <div class="dead-letter-columns">
+      <div class="dead-letter-queue">
+        <div class="queue-heading"><strong>Adjudication</strong><span>{{ adjudicationDeadLetters()?.unreplayedCount ?? '—' }}</span></div>
+        @for (letter of adjudicationDeadLetters()?.deadLetters ?? []; track letter.id) {
+          <div class="dead-letter-row">
+            <div><strong>{{ letter.originalTopic }}</strong><small>{{ letter.failureType }} · {{ letter.attempts }} attempt(s)</small></div>
+            <button class="button button-quiet button-small" type="button"
+                    (click)="replayDeadLetter('adjudication', letter.id)">Replay</button>
+          </div>
+        } @empty {
+          <p class="queue-empty">No unreplayed adjudication messages.</p>
+        }
+      </div>
+      <div class="dead-letter-queue">
+        <div class="queue-heading"><strong>Payment</strong><span>{{ paymentDeadLetters()?.unreplayedCount ?? '—' }}</span></div>
+        @for (letter of paymentDeadLetters()?.deadLetters ?? []; track letter.id) {
+          <div class="dead-letter-row">
+            <div><strong>{{ letter.originalTopic }}</strong><small>{{ letter.failureType }} · {{ letter.attempts }} attempt(s)</small></div>
+            <button class="button button-quiet button-small" type="button"
+                    (click)="replayDeadLetter('payment', letter.id)">Replay</button>
+          </div>
+        } @empty {
+          <p class="queue-empty">No unreplayed payment messages.</p>
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="panel demo-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="eyebrow">PAYMENT GUARANTEE</p>
+        <h2>One-shot fault</h2>
+      </div>
+      <span class="step-number">DEMO</span>
+    </div>
+    @if (demoFault(); as fault) {
+      <div class="fault-state">
+        <span class="status-pill" [class.status-success]="fault.enabled && !fault.armed"
+              [class.status-warning]="fault.armed" [class.status-muted]="!fault.enabled">
+          {{ !fault.enabled ? 'DISABLED' : (fault.armed ? 'ARMED' : 'DISARMED') }}
+        </span>
+        <span>{{ fault.failuresTriggered }} injected failure(s)</span>
+      </div>
+      <p class="form-hint">The next approved payment fails once after the ledger commit, then retries safely.</p>
+      <button class="button button-secondary" type="button" (click)="armDemoFault()"
+              [disabled]="!fault.enabled || fault.armed">
+        {{ fault.armed ? 'Waiting for next approval' : 'Arm next approval' }}
+      </button>
+      @if (!fault.enabled) {
+        <p class="setup-hint">Start payment with <code>CLAIMFLOW_PAYMENT_DEMO_FAULT_ENABLED=true</code> to enable.</p>
+      }
+    } @else {
+      <p class="form-hint">Checking payment demo-fault configuration…</p>
+    }
+  </section>
+</div>
