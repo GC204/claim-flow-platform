@@ -15,7 +15,7 @@ module.exports = defineConfig({
     baseURL: 'http://localhost:4200',
     trace: 'on', // capture trace for every test
     screenshot: 'on', // capture screenshot at end of every test
-    video: 'retain-on-failure',
+    video: 'on', // record video for every test
     headless: true,
     launchOptions: {
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
