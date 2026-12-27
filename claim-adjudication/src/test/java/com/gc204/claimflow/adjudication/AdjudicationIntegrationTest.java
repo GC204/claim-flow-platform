@@ -36,6 +36,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
 import com.gc204.claimflow.adjudication.service.AdjudicationService;
 import com.gc204.claimflow.adjudication.model.ClaimReceivedProcessor;
+import com.gc204.claimflow.adjudication.exception.TransientProcessingException;
 
 @SpringBootTest
 @AutoConfigureMockMvc
