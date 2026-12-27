@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.gc204.claimflow.payment.exception.DeadLetterNotFoundException;
+import com.gc204.claimflow.payment.service.DeadLetterReplayService;
 import com.gc204.claimflow.payment.service.DeadLetterService;
 
 @RestController
