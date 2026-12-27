@@ -34,6 +34,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.context.annotation.Import;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
+import com.gc204.claimflow.adjudication.service.AdjudicationService;
+import com.gc204.claimflow.adjudication.model.ClaimReceivedProcessor;
 
 @SpringBootTest
 @AutoConfigureMockMvc

@@ -23,6 +23,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
+import com.gc204.claimflow.intake.api.ClaimRequest;
+import com.gc204.claimflow.intake.service.ClaimService;
 
 @SpringBootTest
 @Testcontainers

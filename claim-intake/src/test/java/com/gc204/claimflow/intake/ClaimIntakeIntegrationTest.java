@@ -31,6 +31,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
+import com.gc204.claimflow.intake.kafka.OutboxRelay;
 
 @SpringBootTest
 @AutoConfigureMockMvc
