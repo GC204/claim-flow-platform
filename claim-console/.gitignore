@@ -42,6 +42,8 @@ __screenshots__/
 # Playwright
 /test-results/
 /playwright-report/
+/tests/e2e/playwright-report/
+/tests/e2e/screenshots/
 
 # System files
 .DS_Store

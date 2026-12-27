@@ -15,6 +15,9 @@ test.describe('ClaimFlow Console - Submit Claim', () => {
     await page.locator('#claimedAmountCents').fill('5000');
     await page.locator('#description').fill('Test collision claim');
 
+    // Capture screenshot after form fill
+    await page.screenshot({ path: 'tests/e2e/screenshots/claim-form-filled.png', fullPage: true });
+
     // Submit the claim
     await page.locator('button[type="submit"]').click();
 
@@ -23,11 +26,17 @@ test.describe('ClaimFlow Console - Submit Claim', () => {
 
     // Claim should appear in the list
     await expect(page.locator('.claim-row').filter({ hasText: uniquePolicy })).toContainText('Test Claimant');
+
+    // Capture screenshot after claim submission
+    await page.screenshot({ path: 'tests/e2e/screenshots/claim-submitted.png', fullPage: true });
   });
 
   test('should show validation errors for empty required fields', async ({ page }) => {
     // Try to submit empty form
     await page.locator('button[type="submit"]').click();
+
+    // Capture screenshot after submit attempt
+    await page.screenshot({ path: 'tests/e2e/screenshots/claim-validation-error.png', fullPage: true });
 
     // HTML5 validation should prevent submission
     const policyInput = page.locator('#policyNumber');

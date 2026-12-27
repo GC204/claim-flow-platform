@@ -9,6 +9,9 @@ test.describe('ClaimFlow Console - Dead Letter Queue', () => {
     await expect(page.locator('h2').filter({ hasText: 'Dead letters' })).toBeVisible();
     await expect(page.locator('.dead-letter-queue').first()).toBeVisible();
     await expect(page.locator('.dead-letter-queue').nth(1)).toBeVisible();
+
+    // Capture screenshot of dead letter panels
+    await page.screenshot({ path: 'tests/e2e/screenshots/dead-letter-panels.png', fullPage: true });
   });
 
   test('should navigate to dead letter queue page', async ({ page }) => {
@@ -17,5 +20,8 @@ test.describe('ClaimFlow Console - Dead Letter Queue', () => {
 
     await expect(page.locator('h2').filter({ hasText: 'Dead letters' })).toBeVisible();
     await expect(page.locator('.dead-letter-columns')).toBeVisible();
+
+    // Capture screenshot of dead letter queue page
+    await page.screenshot({ path: 'tests/e2e/screenshots/dead-letter-queue-page.png', fullPage: true });
   });
 });

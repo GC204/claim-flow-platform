@@ -13,8 +13,8 @@ module.exports = defineConfig({
   ],
   use: {
     baseURL: 'http://localhost:4200',
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
+    trace: 'on', // capture trace for every test
+    screenshot: 'on', // capture screenshot at end of every test
     video: 'retain-on-failure',
     headless: true,
     launchOptions: {

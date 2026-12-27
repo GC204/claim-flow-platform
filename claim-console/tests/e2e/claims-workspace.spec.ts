@@ -25,5 +25,8 @@ test.describe('ClaimFlow Console - Claims Workspace', () => {
 
     // Service indicator shows live data
     await expect(page.locator('.service-indicator')).toContainText('Live service data');
+
+    // Capture screenshot of full dashboard
+    await page.screenshot({ path: 'tests/e2e/screenshots/dashboard-loaded.png', fullPage: true });
   });
 });
