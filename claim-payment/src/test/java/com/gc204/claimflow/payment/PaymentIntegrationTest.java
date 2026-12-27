@@ -43,6 +43,7 @@ import org.testcontainers.kafka.KafkaContainer;
 import com.gc204.claimflow.payment.service.DemoFault;
 import com.gc204.claimflow.payment.service.PaymentReservationService;
 import com.gc204.claimflow.payment.service.PaymentCompletionService;
+import com.gc204.claimflow.payment.service.SyntheticLedgerService;
 import com.gc204.claimflow.payment.model.ApprovedPayment;
 import com.gc204.claimflow.payment.model.PaymentRecord;
 import com.gc204.claimflow.payment.model.LedgerEntry;
